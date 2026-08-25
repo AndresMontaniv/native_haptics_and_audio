@@ -26,7 +26,9 @@ let package = Package(
             ],
             path: "Sources/native_haptics_and_audio",
             resources: [
-                .process("Assets"),
+                // Audio ships as Flutter package assets, resolved at runtime
+                // via the registrar. Only the privacy manifest lives here.
+                .process("Resources/PrivacyInfo.xcprivacy"),
             ]
         ),
     ]

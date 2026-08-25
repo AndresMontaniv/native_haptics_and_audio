@@ -34,6 +34,150 @@ private object MessagesPigeonUtils {
       )
     }
   }
+  fun doubleEquals(a: Double, b: Double): Boolean {
+    // Normalize -0.0 to 0.0 and handle NaN equality.
+    return (if (a == 0.0) 0.0 else a) == (if (b == 0.0) 0.0 else b) || (a.isNaN() && b.isNaN())
+  }
+
+  fun floatEquals(a: Float, b: Float): Boolean {
+    // Normalize -0.0 to 0.0 and handle NaN equality.
+    return (if (a == 0.0f) 0.0f else a) == (if (b == 0.0f) 0.0f else b) || (a.isNaN() && b.isNaN())
+  }
+
+  fun doubleHash(d: Double): Int {
+    // Normalize -0.0 to 0.0 and handle NaN to ensure consistent hash codes.
+    val normalized = if (d == 0.0) 0.0 else d
+    val bits = java.lang.Double.doubleToLongBits(normalized)
+    return (bits xor (bits ushr 32)).toInt()
+  }
+
+  fun floatHash(f: Float): Int {
+    // Normalize -0.0 to 0.0 and handle NaN to ensure consistent hash codes.
+    val normalized = if (f == 0.0f) 0.0f else f
+    return java.lang.Float.floatToIntBits(normalized)
+  }
+
+  fun deepEquals(a: Any?, b: Any?): Boolean {
+    if (a === b) {
+      return true
+    }
+    if (a == null || b == null) {
+      return false
+    }
+    if (a is ByteArray && b is ByteArray) {
+      return a.contentEquals(b)
+    }
+    if (a is IntArray && b is IntArray) {
+      return a.contentEquals(b)
+    }
+    if (a is LongArray && b is LongArray) {
+      return a.contentEquals(b)
+    }
+    if (a is DoubleArray && b is DoubleArray) {
+      if (a.size != b.size) return false
+      for (i in a.indices) {
+        if (!doubleEquals(a[i], b[i])) return false
+      }
+      return true
+    }
+    if (a is FloatArray && b is FloatArray) {
+      if (a.size != b.size) return false
+      for (i in a.indices) {
+        if (!floatEquals(a[i], b[i])) return false
+      }
+      return true
+    }
+    if (a is Array<*> && b is Array<*>) {
+      if (a.size != b.size) return false
+      for (i in a.indices) {
+        if (!deepEquals(a[i], b[i])) return false
+      }
+      return true
+    }
+    if (a is List<*> && b is List<*>) {
+      if (a.size != b.size) return false
+      val iterA = a.iterator()
+      val iterB = b.iterator()
+      while (iterA.hasNext() && iterB.hasNext()) {
+        if (!deepEquals(iterA.next(), iterB.next())) return false
+      }
+      return true
+    }
+    if (a is Map<*, *> && b is Map<*, *>) {
+      if (a.size != b.size) return false
+      for (entry in a) {
+        val key = entry.key
+        var found = false
+        for (bEntry in b) {
+          if (deepEquals(key, bEntry.key)) {
+            if (deepEquals(entry.value, bEntry.value)) {
+              found = true
+              break
+            } else {
+              return false
+            }
+          }
+        }
+        if (!found) return false
+      }
+      return true
+    }
+    if (a is Double && b is Double) {
+      return doubleEquals(a, b)
+    }
+    if (a is Float && b is Float) {
+      return floatEquals(a, b)
+    }
+    return a == b
+  }
+
+  fun deepHash(value: Any?): Int {
+    return when (value) {
+      null -> 0
+      is ByteArray -> value.contentHashCode()
+      is IntArray -> value.contentHashCode()
+      is LongArray -> value.contentHashCode()
+      is DoubleArray -> {
+        var result = 1
+        for (item in value) {
+          result = 31 * result + doubleHash(item)
+        }
+        result
+      }
+      is FloatArray -> {
+        var result = 1
+        for (item in value) {
+          result = 31 * result + floatHash(item)
+        }
+        result
+      }
+      is Array<*> -> {
+        var result = 1
+        for (item in value) {
+          result = 31 * result + deepHash(item)
+        }
+        result
+      }
+      is List<*> -> {
+        var result = 1
+        for (item in value) {
+          result = 31 * result + deepHash(item)
+        }
+        result
+      }
+      is Map<*, *> -> {
+        var result = 0
+        for (entry in value) {
+          result += ((deepHash(entry.key) * 31) xor deepHash(entry.value))
+        }
+        result
+      }
+      is Double -> doubleHash(value)
+      is Float -> floatHash(value)
+      else -> value.hashCode()
+    }
+  }
+
 }
 
 /**
@@ -48,37 +192,68 @@ class FlutterError (
   val details: Any? = null
 ) : RuntimeException()
 
-/** The set of pre-bundled POS audio assets. */
-enum class PosSound(val raw: Int) {
-  /** Standard checkout scanner confirmation beep. */
-  SCANNER_BEEP(0),
-  /** Single warning tone for attention-needed events. */
-  WARNING_BEEP(1),
-  /** Urgent double-beep for errors or duplicate scans. */
-  DOUBLE_WARNING_BEEP(2),
-  /** Cash register "ka-ching" for completed transactions. */
-  KACHING(3);
+/** The set of native haptic feedback patterns. */
+enum class HapticPattern(val raw: Int) {
+  /** Crisp, short mechanical tick — confirms a successful action. */
+  SUCCESS(0),
+  /** Medium-intensity pulse — signals a non-critical warning. */
+  WARNING(1),
+  /** Heavy double-buzz — signals an error or rejected action. */
+  ERROR(2);
 
   companion object {
-    fun ofRaw(raw: Int): PosSound? {
+    fun ofRaw(raw: Int): HapticPattern? {
       return values().firstOrNull { it.raw == raw }
     }
   }
 }
 
-/** The set of native haptic feedback types for POS interactions. */
-enum class PosHaptic(val raw: Int) {
-  /** Crisp, short mechanical tick — confirms a successful scan. */
-  SUCCESS(0),
-  /** Medium-intensity pulse — signals a non-critical warning. */
-  WARNING(1),
-  /** Heavy double-buzz — signals an error or rejected scan. */
-  ERROR(2);
-
+/**
+ * Engine configuration supplied once at [HapticsAndAudioApi.initialize] time.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class AudioConfig (
+  /** Maximum number of sounds that may play simultaneously. */
+  val maxStreams: Long,
+  /**
+   * When `true`, audio is silenced by the iOS ringer switch (category
+   * `ambient`). When `false`, audio plays regardless (category `playback`).
+   *
+   * Has no effect on Android, which has no equivalent hardware switch.
+   */
+  val respectSilentSwitch: Boolean
+)
+ {
   companion object {
-    fun ofRaw(raw: Int): PosHaptic? {
-      return values().firstOrNull { it.raw == raw }
+    fun fromList(pigeonVar_list: List<Any?>): AudioConfig {
+      val maxStreams = pigeonVar_list[0] as Long
+      val respectSilentSwitch = pigeonVar_list[1] as Boolean
+      return AudioConfig(maxStreams, respectSilentSwitch)
     }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      maxStreams,
+      respectSilentSwitch,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as AudioConfig
+    return MessagesPigeonUtils.deepEquals(this.maxStreams, other.maxStreams) && MessagesPigeonUtils.deepEquals(this.respectSilentSwitch, other.respectSilentSwitch)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.maxStreams)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.respectSilentSwitch)
+    return result
   }
 }
 private open class MessagesPigeonCodec : StandardMessageCodec() {
@@ -86,12 +261,12 @@ private open class MessagesPigeonCodec : StandardMessageCodec() {
     return when (type) {
       129.toByte() -> {
         return (readValue(buffer) as Long?)?.let {
-          PosSound.ofRaw(it.toInt())
+          HapticPattern.ofRaw(it.toInt())
         }
       }
       130.toByte() -> {
-        return (readValue(buffer) as Long?)?.let {
-          PosHaptic.ofRaw(it.toInt())
+        return (readValue(buffer) as? List<Any?>)?.let {
+          AudioConfig.fromList(it)
         }
       }
       else -> super.readValueOfType(type, buffer)
@@ -99,13 +274,13 @@ private open class MessagesPigeonCodec : StandardMessageCodec() {
   }
   override fun writeValue(stream: ByteArrayOutputStream, value: Any?)   {
     when (value) {
-      is PosSound -> {
+      is HapticPattern -> {
         stream.write(129)
         writeValue(stream, value.raw.toLong())
       }
-      is PosHaptic -> {
+      is AudioConfig -> {
         stream.write(130)
-        writeValue(stream, value.raw.toLong())
+        writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
     }
@@ -116,23 +291,54 @@ private open class MessagesPigeonCodec : StandardMessageCodec() {
 /**
  * Host API for ultra-low-latency native haptic and audio feedback.
  *
+ * Sounds are identified by their **Flutter asset key** — the same string on
+ * both sides of the bridge. The native layer deliberately knows nothing about
+ * the plugin's sound catalog, so new sounds can be added in pure Dart without
+ * regenerating this interface.
+ *
  * All communication flows from Flutter → Native.
  *
  * Generated interface from Pigeon that represents a handler of messages from Flutter.
  */
 interface HapticsAndAudioApi {
   /**
-   * Pre-loads all audio assets into native RAM and prepares
-   * the haptic engine. Must complete before any playback calls.
+   * Builds the audio engine and prepares the haptic generators.
+   *
+   * Loads no audio — call [load] for that. Must complete before any other
+   * method is invoked.
    */
-  fun initialize(callback: (Result<Unit>) -> Unit)
-  /** Instantly plays the specified pre-loaded audio asset. */
-  fun playSound(sound: PosSound)
-  /** Instantly triggers the specified native haptic pattern. */
-  fun playHaptic(haptic: PosHaptic)
+  fun initialize(config: AudioConfig, callback: (Result<Unit>) -> Unit)
   /**
-   * Releases all native audio resources and haptic generators
-   * from memory. Call when the scanner is disposed.
+   * Decodes the Flutter asset at [assetKey] into native RAM.
+   *
+   * Completes only once the audio is fully resident and ready for
+   * zero-latency playback. Idempotent — loading an already-resident asset
+   * completes immediately without re-decoding.
+   */
+  fun load(assetKey: String, callback: (Result<Unit>) -> Unit)
+  /**
+   * Instantly plays the already-resident asset at [assetKey].
+   *
+   * [volume] is a linear gain in the range `0.0`–`1.0`. [rate] is a playback
+   * speed multiplier where `1.0` is the original pitch and tempo.
+   *
+   * Throws if [assetKey] is not currently loaded.
+   */
+  fun play(assetKey: String, volume: Double, rate: Double)
+  /**
+   * Evicts the asset at [assetKey] from native RAM.
+   *
+   * No-ops if the asset is not currently loaded.
+   */
+  fun unload(assetKey: String)
+  /** Evicts every loaded asset from native RAM, leaving the engine running. */
+  fun unloadAll()
+  /** Instantly triggers the specified native haptic pattern. */
+  fun playHaptic(pattern: HapticPattern)
+  /**
+   * Tears down the audio engine and releases all native resources.
+   *
+   * [initialize] must be called again before further playback.
    */
   fun release()
 
@@ -148,8 +354,10 @@ interface HapticsAndAudioApi {
       run {
         val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.native_haptics_and_audio.HapticsAndAudioApi.initialize$separatedMessageChannelSuffix", codec)
         if (api != null) {
-          channel.setMessageHandler { _, reply ->
-            api.initialize{ result: Result<Unit> ->
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val configArg = args[0] as AudioConfig
+            api.initialize(configArg) { result: Result<Unit> ->
               val error = result.exceptionOrNull()
               if (error != null) {
                 reply.reply(MessagesPigeonUtils.wrapError(error))
@@ -163,13 +371,68 @@ interface HapticsAndAudioApi {
         }
       }
       run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.native_haptics_and_audio.HapticsAndAudioApi.playSound$separatedMessageChannelSuffix", codec)
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.native_haptics_and_audio.HapticsAndAudioApi.load$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
-            val soundArg = args[0] as PosSound
+            val assetKeyArg = args[0] as String
+            api.load(assetKeyArg) { result: Result<Unit> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(MessagesPigeonUtils.wrapError(error))
+              } else {
+                reply.reply(MessagesPigeonUtils.wrapResult(null))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.native_haptics_and_audio.HapticsAndAudioApi.play$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val assetKeyArg = args[0] as String
+            val volumeArg = args[1] as Double
+            val rateArg = args[2] as Double
             val wrapped: List<Any?> = try {
-              api.playSound(soundArg)
+              api.play(assetKeyArg, volumeArg, rateArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              MessagesPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.native_haptics_and_audio.HapticsAndAudioApi.unload$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val assetKeyArg = args[0] as String
+            val wrapped: List<Any?> = try {
+              api.unload(assetKeyArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              MessagesPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.native_haptics_and_audio.HapticsAndAudioApi.unloadAll$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              api.unloadAll()
               listOf(null)
             } catch (exception: Throwable) {
               MessagesPigeonUtils.wrapError(exception)
@@ -185,9 +448,9 @@ interface HapticsAndAudioApi {
         if (api != null) {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
-            val hapticArg = args[0] as PosHaptic
+            val patternArg = args[0] as HapticPattern
             val wrapped: List<Any?> = try {
-              api.playHaptic(hapticArg)
+              api.playHaptic(patternArg)
               listOf(null)
             } catch (exception: Throwable) {
               MessagesPigeonUtils.wrapError(exception)

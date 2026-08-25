@@ -5,54 +5,85 @@ import 'package:pigeon/pigeon.dart';
     dartOut: 'lib/src/messages.g.dart',
     kotlinOut: 'android/src/main/kotlin/com/andresmontano/native_haptics_and_audio/Messages.g.kt',
     kotlinOptions: KotlinOptions(package: 'com.andresmontano.native_haptics_and_audio'),
-    swiftOut: 'ios/Classes/Messages.g.swift',
+    swiftOut: 'ios/native_haptics_and_audio/Sources/native_haptics_and_audio/Messages.g.swift',
     dartPackageName: 'native_haptics_and_audio',
   ),
 )
-/// The set of pre-bundled POS audio assets.
-enum PosSound {
-  /// Standard checkout scanner confirmation beep.
-  scannerBeep,
-
-  /// Single warning tone for attention-needed events.
-  warningBeep,
-
-  /// Urgent double-beep for errors or duplicate scans.
-  doubleWarningBeep,
-
-  /// Cash register "ka-ching" for completed transactions.
-  kaching,
-}
-
-/// The set of native haptic feedback types for POS interactions.
-enum PosHaptic {
-  /// Crisp, short mechanical tick — confirms a successful scan.
+/// The set of native haptic feedback patterns.
+enum HapticPattern {
+  /// Crisp, short mechanical tick — confirms a successful action.
   success,
 
   /// Medium-intensity pulse — signals a non-critical warning.
   warning,
 
-  /// Heavy double-buzz — signals an error or rejected scan.
+  /// Heavy double-buzz — signals an error or rejected action.
   error,
+}
+
+/// Engine configuration supplied once at [HapticsAndAudioApi.initialize] time.
+class AudioConfig {
+  AudioConfig({
+    required this.maxStreams,
+    required this.respectSilentSwitch,
+  });
+
+  /// Maximum number of sounds that may play simultaneously.
+  int maxStreams;
+
+  /// When `true`, audio is silenced by the iOS ringer switch (category
+  /// `ambient`). When `false`, audio plays regardless (category `playback`).
+  ///
+  /// Has no effect on Android, which has no equivalent hardware switch.
+  bool respectSilentSwitch;
 }
 
 /// Host API for ultra-low-latency native haptic and audio feedback.
 ///
+/// Sounds are identified by their **Flutter asset key** — the same string on
+/// both sides of the bridge. The native layer deliberately knows nothing about
+/// the plugin's sound catalog, so new sounds can be added in pure Dart without
+/// regenerating this interface.
+///
 /// All communication flows from Flutter → Native.
 @HostApi()
 abstract class HapticsAndAudioApi {
-  /// Pre-loads all audio assets into native RAM and prepares
-  /// the haptic engine. Must complete before any playback calls.
+  /// Builds the audio engine and prepares the haptic generators.
+  ///
+  /// Loads no audio — call [load] for that. Must complete before any other
+  /// method is invoked.
   @async
-  void initialize();
+  void initialize(AudioConfig config);
 
-  /// Instantly plays the specified pre-loaded audio asset.
-  void playSound(PosSound sound);
+  /// Decodes the Flutter asset at [assetKey] into native RAM.
+  ///
+  /// Completes only once the audio is fully resident and ready for
+  /// zero-latency playback. Idempotent — loading an already-resident asset
+  /// completes immediately without re-decoding.
+  @async
+  void load(String assetKey);
+
+  /// Instantly plays the already-resident asset at [assetKey].
+  ///
+  /// [volume] is a linear gain in the range `0.0`–`1.0`. [rate] is a playback
+  /// speed multiplier where `1.0` is the original pitch and tempo.
+  ///
+  /// Throws if [assetKey] is not currently loaded.
+  void play(String assetKey, double volume, double rate);
+
+  /// Evicts the asset at [assetKey] from native RAM.
+  ///
+  /// No-ops if the asset is not currently loaded.
+  void unload(String assetKey);
+
+  /// Evicts every loaded asset from native RAM, leaving the engine running.
+  void unloadAll();
 
   /// Instantly triggers the specified native haptic pattern.
-  void playHaptic(PosHaptic haptic);
+  void playHaptic(HapticPattern pattern);
 
-  /// Releases all native audio resources and haptic generators
-  /// from memory. Call when the scanner is disposed.
+  /// Tears down the audio engine and releases all native resources.
+  ///
+  /// [initialize] must be called again before further playback.
   void release();
 }
