@@ -13,9 +13,11 @@ topics:
   - native
 
 environment:
-  sdk: ^3.11.4
-  # Swift Package Manager support for iOS plugins requires Flutter 3.27+.
-  flutter: '>=3.27.0'
+  # Dart 3.11 ships with Flutter 3.41, so these two constraints must stay in
+  # step — a lower `flutter` bound would be unenforceable and would surface as a
+  # confusing Dart resolution error rather than a version mismatch.
+  sdk: ^3.11.0
+  flutter: '>=3.41.0'
 
 dependencies:
   flutter:

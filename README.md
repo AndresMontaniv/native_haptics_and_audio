@@ -183,7 +183,7 @@ Both settings mix with other apps' audio rather than interrupting it.
 
 | Platform | Status | Notes |
 |----------|--------|-------|
-| **Android** | ✅ Supported | API 24+ (SoundPool + Vibrator, Built-in Kotlin) |
+| **Android** | ✅ Supported | API 24+ (SoundPool + Vibrator). AGP 8 and AGP 9; Built-in Kotlin, so the plugin declares no Kotlin Gradle Plugin of its own |
 | **iOS** | ✅ Supported | iOS 13.0+ (AVAudioEngine + UIFeedbackGenerator, SwiftPM & CocoaPods) |
 | **Web** | ⚪ No-op | Calls return silently |
 | **macOS** | ⚪ No-op | Calls return silently |

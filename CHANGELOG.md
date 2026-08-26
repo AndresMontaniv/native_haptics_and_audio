@@ -7,7 +7,7 @@ A rewrite of the plugin core. Sounds are now selectively loaded, the catalog gre
 * **`playSound()` → `play()`.** The new method accepts `volume` and `rate` and returns an awaitable `Future`. `playSound()` remains as a deprecated alias.
 * **`initialize()` no longer loads audio.** Sounds load via `preload()` or automatically on first `play()`. To restore 1.x behavior, call `preloadAll(NativeSound.values)`.
 * **iOS silent-switch behavior is now configurable.** 1.x used `AudioServices`, which is always silenced by the hardware ringer switch. The default `respectSilentSwitch: true` preserves that; pass `false` to play regardless.
-* **Minimum Flutter raised to 3.27.0**, matching the SwiftPM requirement the 1.1.0 constraint understated.
+* **Minimum Flutter raised to 3.41.0 / Dart 3.11.** 1.1.0 declared `flutter: '>=3.27.0'` alongside a Dart constraint that already excluded everything below 3.41, so the Flutter bound was never enforceable and surfaced as a confusing Dart resolution error. The two now agree. In practice this excludes no one who could install 1.1.0.
 
 ### New Features
 * **Custom sounds.** `CustomSound('assets/sfx/boom.m4a')` plays any asset the host app or another package declares — no native changes required.
@@ -39,6 +39,9 @@ A rewrite of the plugin core. Sounds are now selectively loaded, the catalog gre
 * **`release()` now fails in-flight loads** instead of orphaning their Dart futures.
 * **`PrivacyInfo.xcprivacy` is now declared in `Package.swift`**, so SwiftPM builds ship the manifest CocoaPods builds already included.
 * **Removed `android/settings.gradle.kts`**, which contained Groovy syntax and would have failed had Gradle selected it.
+* **Android now builds under AGP 9.** `android { kotlinOptions { jvmTarget } }` moved to the `compilerOptions` DSL. KGP 2.3 raised that deprecation to error level and AGP 9 dropped the extension, so consuming apps on AGP 9 failed with three script compilation errors before any of this plugin's code was reached.
+* **Kotlin plugin is applied only on AGP 8.** AGP 9 supplies Kotlin itself, and Flutter 3.44+ applies it for plugin projects, but neither is true on AGP 8 — where 2.0.0's earlier Built-in Kotlin preparation left the plugin's Kotlin sources uncompiled. Applied imperatively rather than through `plugins {}`, so this plugin is not named in Flutter's warning about plugins that declare KGP.
+* **Android unit tests never ran.** `testOptions` selected the JUnit Platform while the suite is JUnit 4, so the task passed having discovered nothing. Added the vintage engine, and fixed the three haptic tests this exposed (a doubled Mockito argument matcher).
 
 ### Testing
 * Dart suite expanded from 12 to 41 tests, covering LRU eviction, pin exemption, load deduplication, and the full lifecycle.

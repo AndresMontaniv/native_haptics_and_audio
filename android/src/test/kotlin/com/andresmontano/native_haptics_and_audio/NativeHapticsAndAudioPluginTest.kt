@@ -49,24 +49,31 @@ class NativeHapticsAndAudioPluginTest {
     // Haptics
     // ──────────────────────────────────────────────
 
+    // These assert only that the pattern reaches Vibrator.vibrate on the cached
+    // instance. The effect itself cannot be inspected here: VibrationEffect's
+    // factories are static android.os methods, so under `isReturnDefaultValues`
+    // they hand back null and the argument is always null off-device. Matching
+    // it needs `nullable`, not `any` — `any(Class)` rejects null. Asserting on a
+    // real effect would require Robolectric or an instrumentation test.
+
     @Test
     fun testPlayHapticSuccess() {
         plugin.playHaptic(HapticPattern.SUCCESS)
 
         // Verify vibrator was triggered.
-        Mockito.verify(mockVibrator).vibrate(Mockito.any(android.os.VibrationEffect::class.java) ?: Mockito.any())
+        Mockito.verify(mockVibrator).vibrate(Mockito.nullable(android.os.VibrationEffect::class.java))
     }
 
     @Test
     fun testPlayHapticWarning() {
         plugin.playHaptic(HapticPattern.WARNING)
-        Mockito.verify(mockVibrator).vibrate(Mockito.any(android.os.VibrationEffect::class.java) ?: Mockito.any())
+        Mockito.verify(mockVibrator).vibrate(Mockito.nullable(android.os.VibrationEffect::class.java))
     }
 
     @Test
     fun testPlayHapticError() {
         plugin.playHaptic(HapticPattern.ERROR)
-        Mockito.verify(mockVibrator).vibrate(Mockito.any(android.os.VibrationEffect::class.java) ?: Mockito.any())
+        Mockito.verify(mockVibrator).vibrate(Mockito.nullable(android.os.VibrationEffect::class.java))
     }
 
     /** The cached Vibrator must be resolved once, not per call. */

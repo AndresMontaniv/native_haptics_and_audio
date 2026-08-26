@@ -56,7 +56,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _boot() async {
-    await _repo.initialize(maxCachedSounds: kMaxCachedSounds);
+    await _repo.initialize(maxCachedSounds: kMaxCachedSounds, respectSilentSwitch: false);
 
     // Pin the hot sound so it is never evicted, no matter what else plays.
     await _repo.preload(kPinnedSound);
