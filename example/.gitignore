@@ -43,3 +43,6 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Gradle 9 writes its problems report here, outside the redirected build dir.
+/android/build/

@@ -4,10 +4,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:native_haptics_and_audio_example/main.dart';
 
 void main() {
-  testWidgets('App renders sound and haptic buttons', (WidgetTester tester) async {
-    await tester.pumpWidget(const MyApp());
+  testWidgets('App shows a loading indicator while initializing', (WidgetTester tester) async {
+    await tester.pumpWidget(const ExampleApp());
 
-    // While initializing, a progress indicator should be visible.
+    // The plugin is a no-op off-device, but the first frame is rendered
+    // before initialize() resolves either way.
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
   });
 }

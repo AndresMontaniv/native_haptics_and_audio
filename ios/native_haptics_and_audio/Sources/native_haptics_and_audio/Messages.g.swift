@@ -64,27 +64,167 @@ private func nilOrValue<T>(_ value: Any?) -> T? {
   return value as! T?
 }
 
-
-/// The set of pre-bundled POS audio assets.
-enum PosSound: Int {
-  /// Standard checkout scanner confirmation beep.
-  case scannerBeep = 0
-  /// Single warning tone for attention-needed events.
-  case warningBeep = 1
-  /// Urgent double-beep for errors or duplicate scans.
-  case doubleWarningBeep = 2
-  /// Cash register "ka-ching" for completed transactions.
-  case kaching = 3
+private func doubleEqualsMessages(_ lhs: Double, _ rhs: Double) -> Bool {
+  return (lhs.isNaN && rhs.isNaN) || lhs == rhs
 }
 
-/// The set of native haptic feedback types for POS interactions.
-enum PosHaptic: Int {
-  /// Crisp, short mechanical tick — confirms a successful scan.
+private func doubleHashMessages(_ value: Double, _ hasher: inout Hasher) {
+  if value.isNaN {
+    hasher.combine(0x7FF8000000000000)
+  } else {
+    // Normalize -0.0 to 0.0
+    hasher.combine(value == 0 ? 0 : value)
+  }
+}
+
+func deepEqualsMessages(_ lhs: Any?, _ rhs: Any?) -> Bool {
+  let cleanLhs = nilOrValue(lhs) as Any?
+  let cleanRhs = nilOrValue(rhs) as Any?
+  switch (cleanLhs, cleanRhs) {
+  case (nil, nil):
+    return true
+
+  case (nil, _), (_, nil):
+    return false
+
+  case (let lhs as AnyObject, let rhs as AnyObject) where lhs === rhs:
+    return true
+
+  case is (Void, Void):
+    return true
+
+  case (let lhsArray, let rhsArray) as ([Any?], [Any?]):
+    guard lhsArray.count == rhsArray.count else { return false }
+    for (index, element) in lhsArray.enumerated() {
+      if !deepEqualsMessages(element, rhsArray[index]) {
+        return false
+      }
+    }
+    return true
+
+  case (let lhsArray, let rhsArray) as ([Double], [Double]):
+    guard lhsArray.count == rhsArray.count else { return false }
+    for (index, element) in lhsArray.enumerated() {
+      if !doubleEqualsMessages(element, rhsArray[index]) {
+        return false
+      }
+    }
+    return true
+
+  case (let lhsDictionary, let rhsDictionary) as ([AnyHashable: Any?], [AnyHashable: Any?]):
+    guard lhsDictionary.count == rhsDictionary.count else { return false }
+    for (lhsKey, lhsValue) in lhsDictionary {
+      var found = false
+      for (rhsKey, rhsValue) in rhsDictionary {
+        if deepEqualsMessages(lhsKey, rhsKey) {
+          if deepEqualsMessages(lhsValue, rhsValue) {
+            found = true
+            break
+          } else {
+            return false
+          }
+        }
+      }
+      if !found { return false }
+    }
+    return true
+
+  case (let lhs as Double, let rhs as Double):
+    return doubleEqualsMessages(lhs, rhs)
+
+  case (let lhsHashable, let rhsHashable) as (AnyHashable, AnyHashable):
+    return lhsHashable == rhsHashable
+
+  default:
+    return false
+  }
+}
+
+func deepHashMessages(value: Any?, hasher: inout Hasher) {
+  let cleanValue = nilOrValue(value) as Any?
+  if let cleanValue = cleanValue {
+    if let doubleValue = cleanValue as? Double {
+      doubleHashMessages(doubleValue, &hasher)
+    } else if let valueList = cleanValue as? [Any?] {
+      for item in valueList {
+        deepHashMessages(value: item, hasher: &hasher)
+      }
+    } else if let valueList = cleanValue as? [Double] {
+      for item in valueList {
+        doubleHashMessages(item, &hasher)
+      }
+    } else if let valueDict = cleanValue as? [AnyHashable: Any?] {
+      var result = 0
+      for (key, value) in valueDict {
+        var entryKeyHasher = Hasher()
+        deepHashMessages(value: key, hasher: &entryKeyHasher)
+        var entryValueHasher = Hasher()
+        deepHashMessages(value: value, hasher: &entryValueHasher)
+        result = result &+ ((entryKeyHasher.finalize() &* 31) ^ entryValueHasher.finalize())
+      }
+      hasher.combine(result)
+    } else if let hashableValue = cleanValue as? AnyHashable {
+      hasher.combine(hashableValue)
+    } else {
+      hasher.combine(String(describing: cleanValue))
+    }
+  } else {
+    hasher.combine(0)
+  }
+}
+
+
+/// The set of native haptic feedback patterns.
+enum HapticPattern: Int {
+  /// Crisp, short mechanical tick — confirms a successful action.
   case success = 0
   /// Medium-intensity pulse — signals a non-critical warning.
   case warning = 1
-  /// Heavy double-buzz — signals an error or rejected scan.
+  /// Heavy double-buzz — signals an error or rejected action.
   case error = 2
+}
+
+/// Engine configuration supplied once at [HapticsAndAudioApi.initialize] time.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct AudioConfig: Hashable {
+  /// Maximum number of sounds that may play simultaneously.
+  var maxStreams: Int64
+  /// When `true`, audio is silenced by the iOS ringer switch (category
+  /// `ambient`). When `false`, audio plays regardless (category `playback`).
+  ///
+  /// Has no effect on Android, which has no equivalent hardware switch.
+  var respectSilentSwitch: Bool
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> AudioConfig? {
+    let maxStreams = pigeonVar_list[0] as! Int64
+    let respectSilentSwitch = pigeonVar_list[1] as! Bool
+
+    return AudioConfig(
+      maxStreams: maxStreams,
+      respectSilentSwitch: respectSilentSwitch
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      maxStreams,
+      respectSilentSwitch,
+    ]
+  }
+  static func == (lhs: AudioConfig, rhs: AudioConfig) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return deepEqualsMessages(lhs.maxStreams, rhs.maxStreams) && deepEqualsMessages(lhs.respectSilentSwitch, rhs.respectSilentSwitch)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("AudioConfig")
+    deepHashMessages(value: maxStreams, hasher: &hasher)
+    deepHashMessages(value: respectSilentSwitch, hasher: &hasher)
+  }
 }
 
 private class MessagesPigeonCodecReader: FlutterStandardReader {
@@ -93,15 +233,11 @@ private class MessagesPigeonCodecReader: FlutterStandardReader {
     case 129:
       let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
       if let enumResultAsInt = enumResultAsInt {
-        return PosSound(rawValue: enumResultAsInt)
+        return HapticPattern(rawValue: enumResultAsInt)
       }
       return nil
     case 130:
-      let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
-      if let enumResultAsInt = enumResultAsInt {
-        return PosHaptic(rawValue: enumResultAsInt)
-      }
-      return nil
+      return AudioConfig.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
     }
@@ -110,12 +246,12 @@ private class MessagesPigeonCodecReader: FlutterStandardReader {
 
 private class MessagesPigeonCodecWriter: FlutterStandardWriter {
   override func writeValue(_ value: Any) {
-    if let value = value as? PosSound {
+    if let value = value as? HapticPattern {
       super.writeByte(129)
       super.writeValue(value.rawValue)
-    } else if let value = value as? PosHaptic {
+    } else if let value = value as? AudioConfig {
       super.writeByte(130)
-      super.writeValue(value.rawValue)
+      super.writeValue(value.toList())
     } else {
       super.writeValue(value)
     }
@@ -139,19 +275,44 @@ class MessagesPigeonCodec: FlutterStandardMessageCodec, @unchecked Sendable {
 
 /// Host API for ultra-low-latency native haptic and audio feedback.
 ///
+/// Sounds are identified by their **Flutter asset key** — the same string on
+/// both sides of the bridge. The native layer deliberately knows nothing about
+/// the plugin's sound catalog, so new sounds can be added in pure Dart without
+/// regenerating this interface.
+///
 /// All communication flows from Flutter → Native.
 ///
 /// Generated protocol from Pigeon that represents a handler of messages from Flutter.
 protocol HapticsAndAudioApi {
-  /// Pre-loads all audio assets into native RAM and prepares
-  /// the haptic engine. Must complete before any playback calls.
-  func initialize(completion: @escaping (Result<Void, Error>) -> Void)
-  /// Instantly plays the specified pre-loaded audio asset.
-  func playSound(sound: PosSound) throws
+  /// Builds the audio engine and prepares the haptic generators.
+  ///
+  /// Loads no audio — call [load] for that. Must complete before any other
+  /// method is invoked.
+  func initialize(config: AudioConfig, completion: @escaping (Result<Void, Error>) -> Void)
+  /// Decodes the Flutter asset at [assetKey] into native RAM.
+  ///
+  /// Completes only once the audio is fully resident and ready for
+  /// zero-latency playback. Idempotent — loading an already-resident asset
+  /// completes immediately without re-decoding.
+  func load(assetKey: String, completion: @escaping (Result<Void, Error>) -> Void)
+  /// Instantly plays the already-resident asset at [assetKey].
+  ///
+  /// [volume] is a linear gain in the range `0.0`–`1.0`. [rate] is a playback
+  /// speed multiplier where `1.0` is the original pitch and tempo.
+  ///
+  /// Throws if [assetKey] is not currently loaded.
+  func play(assetKey: String, volume: Double, rate: Double) throws
+  /// Evicts the asset at [assetKey] from native RAM.
+  ///
+  /// No-ops if the asset is not currently loaded.
+  func unload(assetKey: String) throws
+  /// Evicts every loaded asset from native RAM, leaving the engine running.
+  func unloadAll() throws
   /// Instantly triggers the specified native haptic pattern.
-  func playHaptic(haptic: PosHaptic) throws
-  /// Releases all native audio resources and haptic generators
-  /// from memory. Call when the scanner is disposed.
+  func playHaptic(pattern: HapticPattern) throws
+  /// Tears down the audio engine and releases all native resources.
+  ///
+  /// [initialize] must be called again before further playback.
   func release() throws
 }
 
@@ -161,12 +322,16 @@ class HapticsAndAudioApiSetup {
   /// Sets up an instance of `HapticsAndAudioApi` to handle messages through the `binaryMessenger`.
   static func setUp(binaryMessenger: FlutterBinaryMessenger, api: HapticsAndAudioApi?, messageChannelSuffix: String = "") {
     let channelSuffix = messageChannelSuffix.count > 0 ? ".\(messageChannelSuffix)" : ""
-    /// Pre-loads all audio assets into native RAM and prepares
-    /// the haptic engine. Must complete before any playback calls.
+    /// Builds the audio engine and prepares the haptic generators.
+    ///
+    /// Loads no audio — call [load] for that. Must complete before any other
+    /// method is invoked.
     let initializeChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.native_haptics_and_audio.HapticsAndAudioApi.initialize\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
-      initializeChannel.setMessageHandler { _, reply in
-        api.initialize { result in
+      initializeChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let configArg = args[0] as! AudioConfig
+        api.initialize(config: configArg) { result in
           switch result {
           case .success:
             reply(wrapResult(nil))
@@ -178,30 +343,91 @@ class HapticsAndAudioApiSetup {
     } else {
       initializeChannel.setMessageHandler(nil)
     }
-    /// Instantly plays the specified pre-loaded audio asset.
-    let playSoundChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.native_haptics_and_audio.HapticsAndAudioApi.playSound\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    /// Decodes the Flutter asset at [assetKey] into native RAM.
+    ///
+    /// Completes only once the audio is fully resident and ready for
+    /// zero-latency playback. Idempotent — loading an already-resident asset
+    /// completes immediately without re-decoding.
+    let loadChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.native_haptics_and_audio.HapticsAndAudioApi.load\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
-      playSoundChannel.setMessageHandler { message, reply in
+      loadChannel.setMessageHandler { message, reply in
         let args = message as! [Any?]
-        let soundArg = args[0] as! PosSound
+        let assetKeyArg = args[0] as! String
+        api.load(assetKey: assetKeyArg) { result in
+          switch result {
+          case .success:
+            reply(wrapResult(nil))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      loadChannel.setMessageHandler(nil)
+    }
+    /// Instantly plays the already-resident asset at [assetKey].
+    ///
+    /// [volume] is a linear gain in the range `0.0`–`1.0`. [rate] is a playback
+    /// speed multiplier where `1.0` is the original pitch and tempo.
+    ///
+    /// Throws if [assetKey] is not currently loaded.
+    let playChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.native_haptics_and_audio.HapticsAndAudioApi.play\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      playChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let assetKeyArg = args[0] as! String
+        let volumeArg = args[1] as! Double
+        let rateArg = args[2] as! Double
         do {
-          try api.playSound(sound: soundArg)
+          try api.play(assetKey: assetKeyArg, volume: volumeArg, rate: rateArg)
           reply(wrapResult(nil))
         } catch {
           reply(wrapError(error))
         }
       }
     } else {
-      playSoundChannel.setMessageHandler(nil)
+      playChannel.setMessageHandler(nil)
+    }
+    /// Evicts the asset at [assetKey] from native RAM.
+    ///
+    /// No-ops if the asset is not currently loaded.
+    let unloadChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.native_haptics_and_audio.HapticsAndAudioApi.unload\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      unloadChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let assetKeyArg = args[0] as! String
+        do {
+          try api.unload(assetKey: assetKeyArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      unloadChannel.setMessageHandler(nil)
+    }
+    /// Evicts every loaded asset from native RAM, leaving the engine running.
+    let unloadAllChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.native_haptics_and_audio.HapticsAndAudioApi.unloadAll\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      unloadAllChannel.setMessageHandler { _, reply in
+        do {
+          try api.unloadAll()
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      unloadAllChannel.setMessageHandler(nil)
     }
     /// Instantly triggers the specified native haptic pattern.
     let playHapticChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.native_haptics_and_audio.HapticsAndAudioApi.playHaptic\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
       playHapticChannel.setMessageHandler { message, reply in
         let args = message as! [Any?]
-        let hapticArg = args[0] as! PosHaptic
+        let patternArg = args[0] as! HapticPattern
         do {
-          try api.playHaptic(haptic: hapticArg)
+          try api.playHaptic(pattern: patternArg)
           reply(wrapResult(nil))
         } catch {
           reply(wrapError(error))
@@ -210,8 +436,9 @@ class HapticsAndAudioApiSetup {
     } else {
       playHapticChannel.setMessageHandler(nil)
     }
-    /// Releases all native audio resources and haptic generators
-    /// from memory. Call when the scanner is disposed.
+    /// Tears down the audio engine and releases all native resources.
+    ///
+    /// [initialize] must be called again before further playback.
     let releaseChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.native_haptics_and_audio.HapticsAndAudioApi.release\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
       releaseChannel.setMessageHandler { _, reply in

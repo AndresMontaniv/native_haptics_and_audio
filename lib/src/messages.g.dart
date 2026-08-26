@@ -34,27 +34,128 @@ Object? _extractReplyValueOrThrow(
   return replyList.firstOrNull;
 }
 
-
-/// The set of pre-bundled POS audio assets.
-enum PosSound {
-  /// Standard checkout scanner confirmation beep.
-  scannerBeep,
-  /// Single warning tone for attention-needed events.
-  warningBeep,
-  /// Urgent double-beep for errors or duplicate scans.
-  doubleWarningBeep,
-  /// Cash register "ka-ching" for completed transactions.
-  kaching,
+bool _deepEquals(Object? a, Object? b) {
+  if (identical(a, b)) {
+    return true;
+  }
+  if (a is double && b is double) {
+    if (a.isNaN && b.isNaN) {
+      return true;
+    }
+    return a == b;
+  }
+  if (a is List && b is List) {
+    return a.length == b.length &&
+        a.indexed
+            .every(((int, dynamic) item) => _deepEquals(item.$2, b[item.$1]));
+  }
+  if (a is Map && b is Map) {
+    if (a.length != b.length) {
+      return false;
+    }
+    for (final MapEntry<Object?, Object?> entryA in a.entries) {
+      bool found = false;
+      for (final MapEntry<Object?, Object?> entryB in b.entries) {
+        if (_deepEquals(entryA.key, entryB.key)) {
+          if (_deepEquals(entryA.value, entryB.value)) {
+            found = true;
+            break;
+          } else {
+            return false;
+          }
+        }
+      }
+      if (!found) {
+        return false;
+      }
+    }
+    return true;
+  }
+  return a == b;
 }
 
-/// The set of native haptic feedback types for POS interactions.
-enum PosHaptic {
-  /// Crisp, short mechanical tick — confirms a successful scan.
+int _deepHash(Object? value) {
+  if (value is List) {
+    return Object.hashAll(value.map(_deepHash));
+  }
+  if (value is Map) {
+    int result = 0;
+    for (final MapEntry<Object?, Object?> entry in value.entries) {
+      result += (_deepHash(entry.key) * 31) ^ _deepHash(entry.value);
+    }
+    return result;
+  }
+  if (value is double && value.isNaN) {
+    // Normalize NaN to a consistent hash.
+    return 0x7FF8000000000000.hashCode;
+  }
+  if (value is double && value == 0.0) {
+    // Normalize -0.0 to 0.0 so they have the same hash code.
+    return 0.0.hashCode;
+  }
+  return value.hashCode;
+}
+
+
+/// The set of native haptic feedback patterns.
+enum HapticPattern {
+  /// Crisp, short mechanical tick — confirms a successful action.
   success,
   /// Medium-intensity pulse — signals a non-critical warning.
   warning,
-  /// Heavy double-buzz — signals an error or rejected scan.
+  /// Heavy double-buzz — signals an error or rejected action.
   error,
+}
+
+/// Engine configuration supplied once at [HapticsAndAudioApi.initialize] time.
+class AudioConfig {
+  AudioConfig({
+    required this.maxStreams,
+    required this.respectSilentSwitch,
+  });
+
+  /// Maximum number of sounds that may play simultaneously.
+  int maxStreams;
+
+  /// When `true`, audio is silenced by the iOS ringer switch (category
+  /// `ambient`). When `false`, audio plays regardless (category `playback`).
+  ///
+  /// Has no effect on Android, which has no equivalent hardware switch.
+  bool respectSilentSwitch;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      maxStreams,
+      respectSilentSwitch,
+    ];
+  }
+
+  Object encode() {
+    return _toList();  }
+
+  static AudioConfig decode(Object result) {
+    result as List<Object?>;
+    return AudioConfig(
+      maxStreams: result[0]! as int,
+      respectSilentSwitch: result[1]! as bool,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! AudioConfig || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(maxStreams, other.maxStreams) && _deepEquals(respectSilentSwitch, other.respectSilentSwitch);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
 }
 
 
@@ -65,12 +166,12 @@ class _PigeonCodec extends StandardMessageCodec {
     if (value is int) {
       buffer.putUint8(4);
       buffer.putInt64(value);
-    }    else if (value is PosSound) {
+    }    else if (value is HapticPattern) {
       buffer.putUint8(129);
       writeValue(buffer, value.index);
-    }    else if (value is PosHaptic) {
+    }    else if (value is AudioConfig) {
       buffer.putUint8(130);
-      writeValue(buffer, value.index);
+      writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
     }
@@ -81,10 +182,9 @@ class _PigeonCodec extends StandardMessageCodec {
     switch (type) {
       case 129:
         final value = readValue(buffer) as int?;
-        return value == null ? null : PosSound.values[value];
+        return value == null ? null : HapticPattern.values[value];
       case 130:
-        final value = readValue(buffer) as int?;
-        return value == null ? null : PosHaptic.values[value];
+        return AudioConfig.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
@@ -92,6 +192,11 @@ class _PigeonCodec extends StandardMessageCodec {
 }
 
 /// Host API for ultra-low-latency native haptic and audio feedback.
+///
+/// Sounds are identified by their **Flutter asset key** — the same string on
+/// both sides of the bridge. The native layer deliberately knows nothing about
+/// the plugin's sound catalog, so new sounds can be added in pure Dart without
+/// regenerating this interface.
 ///
 /// All communication flows from Flutter → Native.
 class HapticsAndAudioApi {
@@ -107,10 +212,99 @@ class HapticsAndAudioApi {
 
   final String pigeonVar_messageChannelSuffix;
 
-  /// Pre-loads all audio assets into native RAM and prepares
-  /// the haptic engine. Must complete before any playback calls.
-  Future<void> initialize() async {
+  /// Builds the audio engine and prepares the haptic generators.
+  ///
+  /// Loads no audio — call [load] for that. Must complete before any other
+  /// method is invoked.
+  Future<void> initialize(AudioConfig config) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.native_haptics_and_audio.HapticsAndAudioApi.initialize$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[config]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+  }
+
+  /// Decodes the Flutter asset at [assetKey] into native RAM.
+  ///
+  /// Completes only once the audio is fully resident and ready for
+  /// zero-latency playback. Idempotent — loading an already-resident asset
+  /// completes immediately without re-decoding.
+  Future<void> load(String assetKey) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.native_haptics_and_audio.HapticsAndAudioApi.load$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[assetKey]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+  }
+
+  /// Instantly plays the already-resident asset at [assetKey].
+  ///
+  /// [volume] is a linear gain in the range `0.0`–`1.0`. [rate] is a playback
+  /// speed multiplier where `1.0` is the original pitch and tempo.
+  ///
+  /// Throws if [assetKey] is not currently loaded.
+  Future<void> play(String assetKey, double volume, double rate) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.native_haptics_and_audio.HapticsAndAudioApi.play$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[assetKey, volume, rate]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+  }
+
+  /// Evicts the asset at [assetKey] from native RAM.
+  ///
+  /// No-ops if the asset is not currently loaded.
+  Future<void> unload(String assetKey) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.native_haptics_and_audio.HapticsAndAudioApi.unload$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[assetKey]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+  }
+
+  /// Evicts every loaded asset from native RAM, leaving the engine running.
+  Future<void> unloadAll() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.native_haptics_and_audio.HapticsAndAudioApi.unloadAll$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -127,34 +321,15 @@ class HapticsAndAudioApi {
     ;
   }
 
-  /// Instantly plays the specified pre-loaded audio asset.
-  Future<void> playSound(PosSound sound) async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.native_haptics_and_audio.HapticsAndAudioApi.playSound$pigeonVar_messageChannelSuffix';
-    final pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[sound]);
-    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
-
-    _extractReplyValueOrThrow(
-        pigeonVar_replyList,
-        pigeonVar_channelName,
-        isNullValid: true,
-    )
-    ;
-  }
-
   /// Instantly triggers the specified native haptic pattern.
-  Future<void> playHaptic(PosHaptic haptic) async {
+  Future<void> playHaptic(HapticPattern pattern) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.native_haptics_and_audio.HapticsAndAudioApi.playHaptic$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[haptic]);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[pattern]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     _extractReplyValueOrThrow(
@@ -165,8 +340,9 @@ class HapticsAndAudioApi {
     ;
   }
 
-  /// Releases all native audio resources and haptic generators
-  /// from memory. Call when the scanner is disposed.
+  /// Tears down the audio engine and releases all native resources.
+  ///
+  /// [initialize] must be called again before further playback.
   Future<void> release() async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.native_haptics_and_audio.HapticsAndAudioApi.release$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
