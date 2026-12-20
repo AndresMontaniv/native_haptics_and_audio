@@ -1,5 +1,8 @@
 import 'package:pigeon/pigeon.dart';
 
+// NOTE: after regenerating with Pigeon, run `flutter pub get` and then `dart format .`.
+// Pigeon's output is not formatted to this repo's formatter settings, and
+// pub.dev scoring fails on unformatted files.
 @ConfigurePigeon(
   PigeonOptions(
     dartOut: 'lib/src/messages.g.dart',

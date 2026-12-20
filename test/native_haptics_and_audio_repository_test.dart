@@ -247,8 +247,7 @@ void main() {
     });
 
     test('returns false on unsupported platforms', () async {
-      final NativeHapticsAndAudioRepository desktop =
-          NativeHapticsAndAudioRepository.forTesting(fakeApi, platformOverride: false);
+      final NativeHapticsAndAudioRepository desktop = NativeHapticsAndAudioRepository.forTesting(fakeApi, platformOverride: false);
       await desktop.initialize();
 
       expect(await desktop.preload(NativeSound.scannerBeep), isFalse);

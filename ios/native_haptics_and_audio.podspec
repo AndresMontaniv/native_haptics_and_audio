@@ -4,7 +4,7 @@
 #
 Pod::Spec.new do |s|
   s.name             = 'native_haptics_and_audio'
-  s.version          = '2.0.0'
+  s.version          = '2.0.1'
   s.summary          = 'Ultra-low latency native haptic and audio feedback for Flutter.'
   s.description      = <<-DESC
 A high-performance Flutter plugin that bypasses standard audio packages to deliver
