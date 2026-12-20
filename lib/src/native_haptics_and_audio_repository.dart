@@ -73,8 +73,8 @@ class NativeHapticsAndAudioRepository {
   NativeHapticsAndAudioRepository._({
     HapticsAndAudioApi? api,
     bool? platformOverride,
-  })  : _api = api ?? HapticsAndAudioApi(),
-        _platformOverride = platformOverride;
+  }) : _api = api ?? HapticsAndAudioApi(),
+       _platformOverride = platformOverride;
 
   /// The single shared instance used by production code.
   static NativeHapticsAndAudioRepository get instance => _instance;
@@ -95,11 +95,10 @@ class NativeHapticsAndAudioRepository {
   factory NativeHapticsAndAudioRepository.forTesting(
     HapticsAndAudioApi api, {
     bool platformOverride = true,
-  }) =>
-      NativeHapticsAndAudioRepository._(
-        api: api,
-        platformOverride: platformOverride,
-      );
+  }) => NativeHapticsAndAudioRepository._(
+    api: api,
+    platformOverride: platformOverride,
+  );
 
   final HapticsAndAudioApi _api;
   final bool? _platformOverride;

@@ -30,7 +30,7 @@ This plugin solves that by:
 
 ```yaml
 dependencies:
-  native_haptics_and_audio: ^2.0.0
+  native_haptics_and_audio: ^2.0.1
 ```
 
 ## Quick Start

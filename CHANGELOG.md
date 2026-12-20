@@ -1,3 +1,7 @@
+## 2.0.1
+
+* Formatting only: ran `dart format .` so the package passes the pub.dev formatter check. No behavior or API changes.
+
 ## 2.0.0
 
 A major overhaul of the plugin core with selective audio loading, custom sound asset support, per-play volume/rate controls, and an expanded sound catalog.
